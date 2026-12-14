@@ -226,7 +226,7 @@ function renderChannels(model, target) {
 
 function renderSections(model, target) {
   target.replaceChildren();
-  const titles = { done: "Сделано", ready: "Готово к запуску", waiting_kredio: "Ждём от Кредио", next_actions: "Следующий шаг" };
+  const titles = { done: "Сделано", ready: "Подготовлено к запуску", waiting_kredio: "Ждём от Кредио", next_actions: "Следующий шаг" };
   for (const [index, section] of list(model.project.sections).filter((value) => Object.hasOwn(titles, value?.id)).entries()) {
     const card = element("article", "project-card" + (section.id === "waiting_kredio" ? " waiting" : section.id === "next_actions" ? " next" : ""));
     const head = element("div", "project-card-head");
