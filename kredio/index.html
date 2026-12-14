@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#f6f7f4">
+  <title>FixSpotter / Kredio · ЮАР</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">К содержанию</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="./" aria-label="FixSpotter, отчёт Kredio">
+        <span class="brand-symbol" aria-hidden="true">f<span>·</span></span>
+        <span>FixSpotter</span>
+      </a>
+      <span class="project-name"><span aria-hidden="true">/</span> Kredio <span class="country">ЮАР</span></span>
+      <span class="private-label">Клиентский отчёт</span>
+    </div>
+  </header>
+
+  <main id="main-content" class="shell" tabindex="-1">
+    <section id="access-panel" class="access-panel" aria-labelledby="access-title">
+      <div class="access-copy">
+        <p class="eyebrow">Kredio · South Africa</p>
+        <h1 id="access-title">Всё по тесту.<br><span>В одном отчёте.</span></h1>
+        <p class="access-description">Результаты рекламы, статус запуска и следующие действия команды.</p>
+      </div>
+      <div class="login-card">
+        <span class="lock-mark" aria-hidden="true">↗</span>
+        <h2>Открыть отчёт</h2>
+        <p id="password-hint" class="muted">Введите пароль, который передала команда FixSpotter.</p>
+        <form id="access-form" autocomplete="off">
+          <label for="report-password">Пароль отчёта</label>
+          <input id="report-password" name="password" type="password" autocomplete="off" required maxlength="1024" aria-describedby="password-hint access-error" spellcheck="false">
+          <button id="unlock-button" class="button primary" type="submit">Открыть отчёт <span aria-hidden="true">↗</span></button>
+          <p id="access-error" class="form-error" role="alert" hidden></p>
+          <p id="access-progress" class="form-progress" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <div id="dashboard-panel" hidden>
+      <div class="report-heading">
+        <div>
+          <p class="eyebrow">Ход рекламного теста</p>
+          <h1 id="report-title" tabindex="-1">Kredio · ЮАР</h1>
+          <p id="report-summary" class="report-summary"></p>
+        </div>
+        <div class="report-actions" aria-label="Действия с отчётом">
+          <button id="refresh-button" class="button secondary" type="button">Обновить отчёт</button>
+          <button id="csv-button" class="button secondary" type="button">Скачать CSV</button>
+          <button id="logout-button" class="text-button" type="button">Выйти</button>
+        </div>
+      </div>
+
+      <div class="snapshot-bar">
+        <div><span class="live-dot" aria-hidden="true"></span><span id="snapshot-time"></span></div>
+        <span id="coverage-label"></span>
+      </div>
+      <p id="report-message" class="report-message" role="status" aria-live="polite"></p>
+
+      <section aria-label="Основные показатели" id="kpi-grid" class="kpi-grid"></section>
+
+      <section class="section-block" aria-labelledby="channels-title">
+        <div class="section-heading"><h2 id="channels-title">Каналы</h2><p>Запуск и результаты по каждой площадке</p></div>
+        <div id="channel-grid" class="channel-grid"></div>
+      </section>
+
+      <section class="section-block" aria-labelledby="plan-title">
+        <div class="section-heading"><h2 id="plan-title">Где мы сейчас</h2><p>Что выполнено и что нужно для следующего шага</p></div>
+        <div id="project-sections" class="project-sections"></div>
+      </section>
+
+      <section class="section-block table-card" aria-labelledby="details-title">
+        <div class="section-heading"><div><p class="eyebrow">AppsFlyer и рекламные сети</p><h2 id="details-title">Данные по креативам</h2></div></div>
+        <p class="table-note">Клики площадки и AppsFlyer учитываются отдельно. Первые займы показываем после подтверждения учёта.</p>
+        <div class="table-scroll" role="region" aria-label="Данные по дням и креативам, прокрутка по горизонтали" tabindex="0">
+          <table>
+            <thead><tr><th scope="col">Дата · UTC</th><th scope="col">Канал / креатив</th><th scope="col" class="numeric">Клики AF</th><th scope="col" class="numeric">Клики сети</th><th scope="col" class="numeric">Установки AF</th><th scope="col" class="numeric">Первые займы</th><th scope="col" class="numeric">Расход сети</th></tr></thead>
+            <tbody id="details-body"></tbody>
+          </table>
+        </div>
+        <p id="empty-table" class="empty-state" hidden>За этот период подтверждённых строк пока нет.</p>
+      </section>
+
+      <section class="section-block notes-card" aria-labelledby="notes-title">
+        <div class="section-heading"><h2 id="notes-title">Как читать данные</h2></div>
+        <ul id="data-notes" class="data-notes"></ul>
+        <p id="source-time" class="source-time"></p>
+      </section>
+    </div>
+  </main>
+  <footer class="site-footer shell"><span>FixSpotter / Kredio</span><span>Общий фокус. Прозрачный прогресс.</span></footer>
+  <noscript><p class="noscript">Для открытия защищённого отчёта включите JavaScript в браузере.</p></noscript>
+</body>
+</html>
