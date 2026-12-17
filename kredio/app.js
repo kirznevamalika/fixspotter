@@ -68,13 +68,40 @@ function projectMetric(project, id) {
   return list(project.metrics).find((metric) => metric?.id === id) || {};
 }
 
-function operaScope(dashboard) {
-  const campaignId = text(dashboard?.opera?.campaignId, 50);
-  const missingIds = list(dashboard?.coverage?.sources?.operaSpend?.missingCampaignIds).map((id) => text(id, 50)).filter(Boolean);
+function operaScope(dashboard, snapshot = dashboard?.opera) {
+  const campaignId = text(snapshot?.campaignId, 50);
+  const coverage = dashboard?.coverage?.sources?.operaSpend;
+  const missingIds = list(coverage?.missingCampaignIds).map((id) => text(id, 50)).filter(Boolean);
+  const staleIds = list(coverage?.staleCampaignIds).map((id) => text(id, 50)).filter(Boolean);
+  const notes = [];
+  if (missingIds.length) notes.push("Нет снимка расхода кампаний " + missingIds.map((id) => "№" + id).join(", ") + ".");
+  if (staleIds.length) notes.push("Снимки кампаний " + staleIds.map((id) => "№" + id).join(", ") + " старше 26 часов.");
+  if (notes.length) notes.push("Общий расход Opera неизвестен.");
   return {
     campaignId,
     label: campaignId ? "Opera · №" + campaignId : "Opera",
-    missingNote: missingIds.length ? "Нет снимка расхода кампании " + missingIds.map((id) => "№" + id).join(", ") + "; общий расход Opera неизвестен." : "",
+    stale: staleIds.includes(campaignId),
+    missingNote: notes.join(" "),
+  };
+}
+
+function normalizeOpera(dashboard, snapshot, projectChannel, spend = snapshot.spend) {
+  return {
+    ...projectChannel,
+    ...operaScope(dashboard, snapshot),
+    collectedAt: snapshot.collectedAt || projectChannel.collectedAt || null,
+    spend: finite(spend ?? projectChannel.spend_usd),
+    clicks: finite(snapshot.clicks ?? projectChannel.network_clicks),
+    impressions: finite(snapshot.impressions ?? projectChannel.network_impressions),
+    impressionsDisplay: text(snapshot.impressionsDisplay, 40),
+    payment: finite(projectChannel.payment_usd),
+    budget: finite(snapshot.budget ?? projectChannel.total_budget_usd),
+    statusLabel: text(snapshot.status || projectChannel.status_label) || "Состояние требует проверки",
+    status: text(snapshot.status || projectChannel.observed_platform_status),
+    warning: text(snapshot.warning || projectChannel.observed_platform_warning),
+    periodBasis: text(snapshot.periodBasis || projectChannel.period?.basis),
+    timezone: text(snapshot.timezone || projectChannel.period?.timezone),
+    creatives: list(snapshot.creatives).length ? snapshot.creatives : list(projectChannel.creatives),
   };
 }
 
@@ -84,30 +111,23 @@ export function normalizeModel(payload) {
   const project = payload.project;
   const kpis = isObject(dashboard.kpis) ? dashboard.kpis : {};
   const projectOpera = list(project.channels).find((channel) => channel?.id === "opera") || {};
+  const projectOperaSecondary = list(project.channels).find((channel) => channel?.id === "opera_3186") || {};
   const projectMintegral = list(project.channels).find((channel) => channel?.id === "mintegral") || {};
   const opera = isObject(dashboard.opera) ? dashboard.opera : {};
-  const scope = operaScope(dashboard);
+  const operaSecondary = isObject(dashboard.operaSecondary) ? dashboard.operaSecondary : null;
+  const mintegralCampaign = list(dashboard.campaigns).find((campaign) => campaign?.platform === "mintegral");
   const firstLoansVerified = kpis.firstLoans?.eventRegistrationVerified === true;
   const installAvailable = ["available", "verified", "complete"].includes(kpis.installs?.status);
   return {
     dashboard, project,
-    opera: {
-      ...projectOpera,
-      ...scope,
-      collectedAt: opera.collectedAt || projectOpera.collectedAt || null,
-      spend: finite(kpis.operaSpend?.value ?? opera.spend ?? projectOpera.spend_usd),
-      clicks: finite(opera.clicks ?? projectOpera.network_clicks),
-      impressions: finite(opera.impressions ?? projectOpera.network_impressions),
-      payment: finite(projectOpera.payment_usd),
-      budget: finite(opera.budget ?? projectOpera.total_budget_usd),
-      statusLabel: text(projectOpera.status_label) || "Состояние требует проверки",
-      status: text(opera.status || projectOpera.observed_platform_status),
-      warning: text(opera.warning || projectOpera.observed_platform_warning),
-      periodBasis: text(opera.periodBasis || projectOpera.period?.basis),
-      timezone: text(opera.timezone || projectOpera.period?.timezone),
-      creatives: list(opera.creatives).length ? opera.creatives : list(projectOpera.creatives),
-    },
+    opera: normalizeOpera(dashboard, opera, projectOpera, kpis.operaSpend?.value ?? opera.spend),
+    operaSecondary: operaSecondary ? normalizeOpera(dashboard, operaSecondary, projectOperaSecondary) : null,
+    operaTotalSpend: kpis.operaSpend?.totalOperaSpendKnown ? finite(kpis.operaSpend.totalValue) : null,
     mintegral: projectMintegral,
+    mintegralCampaign,
+    mintegralSpend: finite(kpis.networkSpend?.value),
+    mintegralImpressions: finite(kpis.networkImpressions?.value),
+    mintegralReport: dashboard.coverage?.sources?.mintegral,
     clicks: finite(kpis.clicks?.value ?? projectMetric(project, "opera_appsflyer_clicks").value),
     installs: installAvailable ? finite(kpis.installs?.value) : null,
     firstLoans: firstLoansVerified ? finite(kpis.firstLoans?.value) : null,
@@ -135,11 +155,10 @@ export function csvForDashboard(dashboard) {
     if (networkPresent) timestamps.push(text(row.platform) + ": " + (text(dashboard?.sourceUpdatedAt?.[row.platform]) || "время не передано"));
     lines.push([text(row.date), timestamps.join("; "), "UTC", text(row.platform), text(row.campaign), text(row.ad), finite(row.afClicks), finite(row.afInstalls), verified ? finite(row.approvedLoanFirstQueryCount) : null, finite(row.networkImpressions), finite(row.networkClicks), finite(row.networkConversions), finite(row.networkSpendUsd), verified ? "Дневные данные; события — по когорте установок" : "Учёт первого займа не подтверждён; дневные данные и события по когорте не объединяются в конверсию"]);
   }
-  if (isObject(dashboard?.opera)) {
-    const opera = dashboard.opera;
-    const scope = operaScope(dashboard);
+  for (const opera of [dashboard?.opera, dashboard?.operaSecondary].filter(isObject)) {
+    const scope = operaScope(dashboard, opera);
     const campaign = [scope.campaignId ? "№" + scope.campaignId : "", text(opera.campaign) || text(opera.campaignKey)].filter(Boolean).join(" · ");
-    lines.push(["Кампания на момент проверки", text(opera.collectedAt), text(opera.timezone), "Opera", campaign || "Кампания не указана", "Все креативы кампании", null, null, null, finite(opera.impressions), finite(opera.clicks), null, finite(opera.spend), ["Отдельный накопительный срез указанной кампании; не складывать с дневными строками", scope.missingNote].filter(Boolean).join(". ")]);
+    lines.push(["Кампания на момент проверки", text(opera.collectedAt), text(opera.timezone), "Opera", campaign || "Кампания не указана", "Все креативы кампании", null, null, null, finite(opera.impressions), finite(opera.clicks), null, finite(opera.spend), ["Накопительный срез указанной кампании", scope.missingNote].filter(Boolean).join(". ")]);
   }
   return "\ufeff" + lines.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
@@ -193,39 +212,61 @@ function channelHead(name, subtitle, status, type, className) {
   return head;
 }
 
-function renderChannels(model, target) {
-  target.replaceChildren();
-  const opera = element("article", "channel-card");
-  const operaActive = model.opera.status.toLowerCase() === "delivering";
-  const underDelivery = model.opera.warning.toLowerCase() === "under-delivery";
-  const operaLabel = operaActive ? (underDelivery ? "Реклама идет, темп ниже планового" : "Реклама идет") : (model.opera.statusLabel || "Состояние требует проверки");
-  opera.append(channelHead(model.opera.label, "Нативная реклама · ЮАР · срез кампании", operaLabel, underDelivery ? "caution" : "positive", "opera"));
+function renderOperaCard(snapshot, detail) {
+  const card = element("article", "channel-card");
+  const active = snapshot.status.toLowerCase() === "delivering";
+  const underDelivery = snapshot.warning.toLowerCase() === "under-delivery";
+  const knownStatus = active ? (underDelivery ? "Реклама идёт, темп ниже планового" : "Реклама идёт") : snapshot.statusLabel;
+  const status = snapshot.stale ? "Последний статус: " + knownStatus : knownStatus;
+  card.append(channelHead(snapshot.label, "Нативная реклама · ЮАР · срез кампании", status, active && !underDelivery && !snapshot.stale ? "positive" : "caution", "opera"));
   const stats = element("div", "channel-metrics");
-  stats.append(miniMetric("Расход площадки", money(model.opera.spend)), miniMetric("Клики площадки", count(model.opera.clicks)), miniMetric("Показы", count(model.opera.impressions)));
-  opera.append(stats);
-  if (model.opera.missingNote) opera.append(element("p", "channel-detail", model.opera.missingNote));
-  opera.append(element("p", "channel-detail", "Оплачено по кампании: " + money(model.opera.payment) + " · бюджет кампании: " + money(model.opera.budget) + ". Оплата и расход показаны отдельно."));
-  opera.append(element("p", "channel-detail", "AppsFlyer по доступным кампаниям: " + count(model.clicks) + " кликов. У площадки и AppsFlyer разные срезы и правила учёта."));
-  if (model.opera.creatives.length) {
-    const creativeParts = model.opera.creatives.slice(0, 6).map((creative) => {
+  const impressions = snapshot.impressions === null && snapshot.impressionsDisplay ? snapshot.impressionsDisplay : count(snapshot.impressions);
+  stats.append(miniMetric("Расход площадки", money(snapshot.spend)), miniMetric("Клики площадки", count(snapshot.clicks)), miniMetric("Показы", impressions));
+  card.append(stats);
+  if (detail) card.append(element("p", "channel-detail", detail));
+  if (snapshot.payment !== null || snapshot.budget !== null) {
+    card.append(element("p", "channel-detail", "Оплачено по кампании " + money(snapshot.payment) + " · бюджет " + money(snapshot.budget)));
+  }
+  if (snapshot.creatives.length) {
+    const creativeParts = snapshot.creatives.slice(0, 6).map((creative) => {
       const name = text(creative.name, 150);
       const namedNumber = name.match(/(?:^|_)N(\d+)(?:_|$)/i);
       const label = text(creative.label, 150) || (namedNumber ? "N" + namedNumber[1] : name) || "Креатив";
-      return label + ": " + count(creative.clicks ?? creative.network_clicks) + " кликов площадки";
+      const state = text(creative.status, 100);
+      return label + ": " + count(creative.clicks ?? creative.network_clicks) + " кликов площадки" + (state ? " (" + state + ")" : "");
     });
-    opera.append(element("p", "channel-detail", creativeParts.join(" · ")));
+    card.append(element("p", "channel-detail", creativeParts.join(" · ")));
   }
-  opera.append(element("p", "channel-time", "Проверено: " + (instant(model.opera.collectedAt) || "время проверки не передано") + (model.opera.timezone ? " · период площадки: " + model.opera.timezone : "")));
-  target.append(opera);
+  card.append(element("p", "channel-time", "Проверено " + (instant(snapshot.collectedAt) || "время проверки не передано") + (snapshot.timezone ? " · период площадки " + snapshot.timezone : "")));
+  return card;
+}
+
+function renderChannels(model, target) {
+  target.replaceChildren();
+  const operaDetail = model.operaTotalSpend === null ? model.opera.missingNote : "Расход по обеим кампаниям Opera " + money(model.operaTotalSpend) + ".";
+  target.append(renderOperaCard(model.opera, operaDetail));
+  if (model.operaSecondary) target.append(renderOperaCard(model.operaSecondary));
 
   const mt = model.mintegral;
+  const mtStatus = text(model.mintegralCampaign?.status);
+  const running = mtStatus.toLowerCase() === "running";
+  const statusText = running ? "Кампания работает" : text(model.mintegralCampaign?.statusLabel || mt.status_label) || "Состояние требует проверки";
   const mintegral = element("article", "channel-card");
-  mintegral.append(channelHead("Mintegral", "Подготовка теста · Android · ЮАР", text(mt.status_label) || "Подготовлен, запуск после пополнения и проверок", "caution", "mintegral"));
-  mintegral.append(element("p", "channel-description", "Кампания пока остановлена. До запуска подтверждаем пополнение, одобрение креативов, параметры приложения, сроки и ответственного за включение."));
+  mintegral.append(channelHead("Mintegral", "Android · ЮАР", statusText, running ? "positive" : "caution", "mintegral"));
+  const mtReport = model.mintegralReport;
+  const deliveryStats = element("div", "channel-metrics");
+  deliveryStats.append(miniMetric("Расход по отчёту", money(model.mintegralSpend)), miniMetric("Показы по отчёту", count(model.mintegralImpressions)));
+  mintegral.append(deliveryStats);
+  if (mtReport?.period) {
+    const period = day(mtReport.period.from) + " — " + day(mtReport.period.to) + " UTC";
+    mintegral.append(element("p", "channel-detail", period + (mtReport.complete === false ? " · данные неполные" : "")));
+  }
+  const mtStatusTime = instant(model.mintegralCampaign?.statusUpdatedAt);
+  if (mtStatusTime) mintegral.append(element("p", "channel-time", "Статус проверен " + mtStatusTime));
   const settings = isObject(mt.settings) ? mt.settings : {};
   const mtStats = element("div", "channel-metrics");
   mtStats.append(miniMetric("Ставка за 1000 показов", money(settings.bid_usd)), miniMetric("Дневной лимит", money(settings.daily_limit_usd)), miniMetric("Общий лимит", money(settings.total_limit_usd)));
-  mintegral.append(mtStats, element("p", "channel-detail", "Это сохранённые настройки, не расход. Бюджет и даты перепроверяем перед запуском."));
+  mintegral.append(mtStats);
   const checks = element("div", "check-list");
   for (const check of list(mt.readiness_checks).slice(0, 8)) {
     const passed = check.status === "passed";
@@ -285,7 +326,9 @@ function renderNotes(model, target, sourceTime) {
   for (const warning of list(model.dashboard.warnings)) if (text(warning.message)) messages.add(text(warning.message));
   for (const note of [...messages].slice(0, 18)) target.append(element("li", "", note));
   const stamps = isObject(model.dashboard.sourceUpdatedAt) ? model.dashboard.sourceUpdatedAt : {};
-  const parts = [["Opera", stamps.opera || model.opera.collectedAt], ["AppsFlyer", stamps.appsflyer], ["Mintegral", stamps.mintegral]]
+  const operaTimes = [["Opera №3182", stamps.opera || model.opera.collectedAt]];
+  if (model.operaSecondary) operaTimes.push(["Opera №3186", stamps.operaSecondary || model.operaSecondary.collectedAt]);
+  const parts = [...operaTimes, ["AppsFlyer", stamps.appsflyer], ["Mintegral", stamps.mintegral]]
     .map(([name, value]) => name + ": " + (instant(value) || "время получения не передано"));
   sourceTime.textContent = "Проверка источников — " + parts.join(" · ") + ". Время сборки отчёта не означает повторное получение данных.";
 }
