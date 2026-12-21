@@ -115,6 +115,7 @@ export function normalizeModel(payload) {
   const projectMintegral = list(project.channels).find((channel) => channel?.id === "mintegral") || {};
   const opera = isObject(dashboard.opera) ? dashboard.opera : {};
   const operaSecondary = isObject(dashboard.operaSecondary) ? dashboard.operaSecondary : null;
+  const appsFlyerAggregate = isObject(dashboard.appsflyerBrowserAggregate) ? dashboard.appsflyerBrowserAggregate : null;
   const mintegralCampaign = list(dashboard.campaigns).find((campaign) => campaign?.platform === "mintegral");
   const firstLoansVerified = kpis.firstLoans?.eventRegistrationVerified === true;
   const installAvailable = ["available", "verified", "complete"].includes(kpis.installs?.status);
@@ -122,14 +123,16 @@ export function normalizeModel(payload) {
     dashboard, project,
     opera: normalizeOpera(dashboard, opera, projectOpera, kpis.operaSpend?.value ?? opera.spend),
     operaSecondary: operaSecondary ? normalizeOpera(dashboard, operaSecondary, projectOperaSecondary) : null,
+    operaAdditional: list(dashboard.operaAdditional).filter(isObject).map((snapshot) => normalizeOpera(dashboard, snapshot, {})),
     operaTotalSpend: kpis.operaSpend?.totalOperaSpendKnown ? finite(kpis.operaSpend.totalValue) : null,
+    appsFlyerAggregate,
     mintegral: projectMintegral,
     mintegralCampaign,
     mintegralSpend: finite(kpis.networkSpend?.value),
     mintegralImpressions: finite(kpis.networkImpressions?.value),
     mintegralReport: dashboard.coverage?.sources?.mintegral,
-    clicks: finite(kpis.clicks?.value ?? projectMetric(project, "opera_appsflyer_clicks").value),
-    installs: installAvailable ? finite(kpis.installs?.value) : null,
+    clicks: finite(appsFlyerAggregate?.traffic_total?.clicks ?? kpis.clicks?.value ?? projectMetric(project, "opera_appsflyer_clicks").value),
+    installs: appsFlyerAggregate ? finite(appsFlyerAggregate.traffic_total?.installs) : installAvailable ? finite(kpis.installs?.value) : null,
     firstLoans: firstLoansVerified ? finite(kpis.firstLoans?.value) : null,
     firstLoansVerified,
     rows: list(dashboard.rows).filter(isObject),
@@ -155,7 +158,7 @@ export function csvForDashboard(dashboard) {
     if (networkPresent) timestamps.push(text(row.platform) + ": " + (text(dashboard?.sourceUpdatedAt?.[row.platform]) || "время не передано"));
     lines.push([text(row.date), timestamps.join("; "), "UTC", text(row.platform), text(row.campaign), text(row.ad), finite(row.afClicks), finite(row.afInstalls), verified ? finite(row.approvedLoanFirstQueryCount) : null, finite(row.networkImpressions), finite(row.networkClicks), finite(row.networkConversions), finite(row.networkSpendUsd), verified ? "Дневные данные; события — по когорте установок" : "Учёт первого займа не подтверждён; дневные данные и события по когорте не объединяются в конверсию"]);
   }
-  for (const opera of [dashboard?.opera, dashboard?.operaSecondary].filter(isObject)) {
+  for (const opera of [dashboard?.opera, dashboard?.operaSecondary, ...list(dashboard?.operaAdditional)].filter(isObject)) {
     const scope = operaScope(dashboard, opera);
     const campaign = [scope.campaignId ? "№" + scope.campaignId : "", text(opera.campaign) || text(opera.campaignKey)].filter(Boolean).join(" · ");
     lines.push(["Кампания на момент проверки", text(opera.collectedAt), text(opera.timezone), "Opera", campaign || "Кампания не указана", "Все креативы кампании", null, null, null, finite(opera.impressions), finite(opera.clicks), null, finite(opera.spend), ["Накопительный срез указанной кампании", scope.missingNote].filter(Boolean).join(". ")]);
@@ -191,10 +194,14 @@ function miniMetric(label, value) {
 
 function renderKpis(model, target) {
   target.replaceChildren();
+  const aggregate = model.appsFlyerAggregate;
+  const appsFlyerNote = aggregate ? `Кабинет AppsFlyer · ${day(aggregate.start_date)} – ${day(aggregate.end_date)} UTC` : "Агентский срез AppsFlyer";
+  const operaSpend = model.operaTotalSpend ?? model.opera.spend;
+  const spendLabel = model.operaTotalSpend === null ? "Расход " + model.opera.label : "Общий расход Opera";
   const metrics = [
-    ["Расход " + model.opera.label, money(model.opera.spend), ["По кабинету кампании · на момент проверки", model.opera.missingNote].filter(Boolean).join(". "), true],
-    ["Клики AppsFlyer", count(model.clicks), "По доступным кампаниям · отдельный срез AppsFlyer", false],
-    ["Установки AppsFlyer", count(model.installs), model.installs === null ? "Числовые данные пока недоступны" : "В доступной агентству области данных", false],
+    [spendLabel, money(operaSpend), ["По кабинету Opera · на момент проверки", model.opera.missingNote].filter(Boolean).join(". "), true],
+    ["Клики AppsFlyer", count(model.clicks), appsFlyerNote, false],
+    ["Установки AppsFlyer", count(model.installs), model.installs === null ? "Числовые данные пока недоступны" : appsFlyerNote, false],
     ["Первые займы", model.firstLoansVerified ? count(model.firstLoans) : "Не подтверждены", model.firstLoansVerified ? "Событие первого выданного займа" : "N/A · учёт события ещё нужно подтвердить", false],
   ];
   for (const [label, value, note, featured] of metrics) {
@@ -225,7 +232,10 @@ function renderOperaCard(snapshot, detail) {
   card.append(stats);
   if (detail) card.append(element("p", "channel-detail", detail));
   if (snapshot.payment !== null || snapshot.budget !== null) {
-    card.append(element("p", "channel-detail", "Оплачено по кампании " + money(snapshot.payment) + " · бюджет " + money(snapshot.budget)));
+    const amounts = [];
+    if (snapshot.payment !== null) amounts.push("Оплачено по кампании " + money(snapshot.payment));
+    if (snapshot.budget !== null) amounts.push("Бюджет " + money(snapshot.budget));
+    card.append(element("p", "channel-detail", amounts.join(" · ")));
   }
   if (snapshot.creatives.length) {
     const creativeParts = snapshot.creatives.slice(0, 6).map((creative) => {
@@ -243,9 +253,10 @@ function renderOperaCard(snapshot, detail) {
 
 function renderChannels(model, target) {
   target.replaceChildren();
-  const operaDetail = model.operaTotalSpend === null ? model.opera.missingNote : "Расход по обеим кампаниям Opera " + money(model.operaTotalSpend) + ".";
+  const operaDetail = model.operaTotalSpend === null ? model.opera.missingNote : "Общий расход Opera " + money(model.operaTotalSpend) + ".";
   target.append(renderOperaCard(model.opera, operaDetail));
   if (model.operaSecondary) target.append(renderOperaCard(model.operaSecondary));
+  for (const snapshot of model.operaAdditional) target.append(renderOperaCard(snapshot));
 
   const mt = model.mintegral;
   const mtStatus = text(model.mintegralCampaign?.status);
@@ -328,9 +339,11 @@ function renderNotes(model, target, sourceTime) {
   const stamps = isObject(model.dashboard.sourceUpdatedAt) ? model.dashboard.sourceUpdatedAt : {};
   const operaTimes = [["Opera №3182", stamps.opera || model.opera.collectedAt]];
   if (model.operaSecondary) operaTimes.push(["Opera №3186", stamps.operaSecondary || model.operaSecondary.collectedAt]);
-  const parts = [...operaTimes, ["AppsFlyer", stamps.appsflyer], ["Mintegral", stamps.mintegral]]
+  const parts = [...operaTimes, ["AppsFlyer MCP", stamps.appsflyer], ["Mintegral", stamps.mintegral]];
+  if (model.appsFlyerAggregate) parts.push(["Кабинет AppsFlyer", model.appsFlyerAggregate.collectedAt]);
+  const timestamps = parts
     .map(([name, value]) => name + ": " + (instant(value) || "время получения не передано"));
-  sourceTime.textContent = "Проверка источников — " + parts.join(" · ") + ". Время сборки отчёта не означает повторное получение данных.";
+  sourceTime.textContent = "Проверка источников — " + timestamps.join(" · ") + ". Время сборки отчёта не означает повторное получение данных.";
 }
 
 export function initializePortal() {
