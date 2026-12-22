@@ -318,9 +318,8 @@ function renderRows(model, target, empty) {
   for (const row of rows) {
     const tr = element("tr");
     const ad = element("td");
-    const campaign = list(model.dashboard.campaigns).find((item) => item?.key === row.campaignKey);
     const platform = row.platform === "opera" ? "Opera" : row.platform === "mintegral" ? "Mintegral" : text(row.platform, 80);
-    const campaignLabel = text(campaign?.networkCampaignId, 50) ? "№" + text(campaign.networkCampaignId, 50) : text(row.campaign, 150) || text(row.campaignKey, 150);
+    const campaignLabel = text(row.campaign, 150) || text(row.campaignKey, 150);
     ad.append(element("span", "table-platform", [platform, campaignLabel].filter(Boolean).join(" · ")), element("span", "table-creative", text(row.ad, 500)));
     tr.append(element("td", "", day(row.date)), ad);
     for (const value of [count(row.afClicks), count(row.networkClicks), count(row.afInstalls), model.firstLoansVerified ? count(row.approvedLoanFirstQueryCount) : "N/A", money(row.networkSpendUsd)]) {
